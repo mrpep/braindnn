@@ -216,17 +216,15 @@ def make_correlation_plot(df, xcol, ycol,
     plt.tight_layout()
     return ax
 
-def make_full_barplot(df, model_order=None, figsize=(15, 15), remove_names=True):
+def make_full_barplot(df, model_order=None, figsize=(14.5, 20.5), remove_names=True, style='lollipop'):
     fig, ax = plt.subplots(figsize=figsize, nrows=2, ncols=2)
-    
+
     # 1. Isolate Baselines
     spectemp_row = df.loc[df['model'] == 'braindnn_spectemp_filters']
     topline_row = df.loc[df['model'] == 'topline']
-    
-    # 2. Filter main dataframe
-    # Remove baselines from the main set to be plotted as bars
+
+    # 2. Filter main dataframe (baselines shown as reference lines)
     df = df.loc[~df['model'].isin(['braindnn_spectemp_filters', 'topline'])].copy()
-    
 
     if model_order is not None:
         df = df.loc[df['model'].isin(model_order)]
@@ -236,90 +234,117 @@ def make_full_barplot(df, model_order=None, figsize=(15, 15), remove_names=True)
         df = df.sort_values('REG_NH2015_mean', ascending=True)
 
     # 4. Plotting Loop
-    col_renames = {'REG_NH2015_mean': 'Regression - NH2015', 
-                    'REG_B2021_mean': 'Regression - B2021', 
-                    'rsa_nh2015_max': 'RSA - NH2015', 
-                    'rsa_b2021_max': 'RSA - B2021'}
-    stripe_colors = ['white', '#f2f2f2'] # Alternating white and very light grey
-    for i, ycol in enumerate(['REG_NH2015_mean', 
-                             'REG_B2021_mean', 
-                             'rsa_nh2015_max', 
-                             'rsa_b2021_max']):
-        
-        # Calculate Error Bars for main models
+    col_renames = {
+        'REG_NH2015_mean': 'A. Regression — NH2015',
+        'REG_B2021_mean':  'B. Regression — B2021',
+        'rsa_NH2015_mean': 'C. RSA — NH2015',
+        'rsa_B2021_mean':  'D. RSA — B2021',
+    }
+    stripe_colors = ['white', '#f4f6f8']
+    ypos = np.arange(len(df))
+    ylabels = df['model'].apply(lambda x: m_to_label[x]).tolist()
+    colors = df['model'].apply(lambda x: assign_color(x, segment_cochdnn=False)).tolist()
+
+    for i, ycol in enumerate(['REG_NH2015_mean',
+                              'REG_B2021_mean',
+                              'rsa_NH2015_mean',
+                              'rsa_B2021_mean']):
+        curr_ax = ax[i // 2, i % 2]
         err_col = '_'.join(ycol.split('_')[:-1]) + '_se'
+        vals = df[ycol].values
         err = df[err_col].values
-        
-        # Baseline Error Visuals (Gray span)
+
+        # Baseline Error Visuals (dashed line + gray SEM band)
         err_mean = spectemp_row[ycol].values[0]
         err_se = spectemp_row[err_col].values[0]
-        ax[i//2, i%2].axvline(spectemp_row[ycol].values[0], c='gray', linestyle='--', zorder=5)
-        ax[i//2, i%2].axvspan(err_mean - err_se, err_mean + err_se, color='gray', alpha=0.3, zorder=1)
-        
-        # Topline logic (if RSA dataset)
-        if 'max' in ycol:
+        curr_ax.axvline(err_mean, c='0.45', linestyle='--', lw=1.4, zorder=2)
+        curr_ax.axvspan(err_mean - err_se, err_mean + err_se, color='gray', alpha=0.22, zorder=1)
+
+        # Topline logic (for RSA panels)
+        if 'rsa' in ycol.lower():
             dataset = ycol.split('_')[1].upper()
             ycol_top = f'rsa_{dataset}_mean'
             err_col_top = f'rsa_{dataset}_se'
-            top_mean = topline_row[ycol_top].values[0]
-            top_err = topline_row[err_col_top].values[0]
-            # Note: Checking if column exists in topline_row before access is safer
-            if ycol_top in topline_row.columns:
-                ax[i//2, i%2].axvline(top_mean, c='k', linestyle=':', zorder=5)
-                ax[i//2, i%2].axvspan(top_mean - top_err, top_mean + top_err, color='gray', alpha=0.3, zorder=1)
-        
-        # Plot the bars
-        # The dataframe is now sorted, so the bars will respect model_order
-        ax[i//2, i%2].barh(
-            y=df['model'].apply(lambda x: m_to_label[x]), 
-            width=df[ycol],
-            xerr=err,
-            color=df['model'].apply(lambda x: assign_color(x, segment_cochdnn=False)),
-            zorder=3,
-            edgecolor='white', 
-            linewidth=0.7
-        )
-        ax[i//2, i%2].margins(y=0.01)
-        ax[i//2, i%2].yaxis.grid(True, linestyle='--', which='major', color='grey', alpha=0.25)
-        ax[i//2, i%2].spines['top'].set_visible(False)
-        ax[i//2, i%2].spines['right'].set_visible(False)
-        ax[i//2, i%2].set_title(col_renames[ycol]) # Optional: Added title for clarity
-        ax[0,0].set_xlim([0, 0.52])
-        ax[0,1].set_xlim([0, 0.52])
-        ax[1,0].set_xlim([0, 0.8])
-        ax[1,1].set_xlim([0, 0.8])
-        curr_ax = ax[i//2, i%2]
-        for y_pos in range(len(df)):
-            # Draw a rectangle behind the bar
-            # zorder=0 pushes it to the background
-            curr_ax.axhspan(
-                y_pos - 0.5, 
-                y_pos + 0.5, 
-                color=stripe_colors[y_pos % 2], 
-                zorder=0
+            if ycol_top in topline_row.columns and len(topline_row) > 0:
+                top_mean = topline_row[ycol_top].values[0]
+                top_err = topline_row[err_col_top].values[0]
+                curr_ax.axvline(top_mean, c='0.25', linestyle=':', lw=1.6, zorder=2)
+                curr_ax.axvspan(top_mean - top_err, top_mean + top_err, color='gray', alpha=0.22, zorder=1)
+
+        if style == 'lollipop':
+            # Subtle horizontal stem + ±SEM error bar + colored diamond marker (matches Fig. 5)
+            for yp, v in zip(ypos, vals):
+                if np.isfinite(v):
+                    curr_ax.plot([0.0, v], [yp, yp], color='#cbd5e1', lw=2.4, zorder=2)
+            curr_ax.errorbar(
+                vals, ypos, xerr=err, fmt='none',
+                ecolor='#334155', elinewidth=1.7, capsize=2.5, capthick=1.3, zorder=3
+            )
+            curr_ax.scatter(
+                vals, ypos, marker='D', s=90, color=colors,
+                edgecolors='white', linewidths=0.7, zorder=4
+            )
+            curr_ax.set_yticks(ypos)
+            curr_ax.set_yticklabels(ylabels)
+        else:
+            curr_ax.barh(
+                y=ylabels,
+                width=vals,
+                xerr=err,
+                color=colors,
+                zorder=3,
+                edgecolor='white',
+                linewidth=0.7
             )
 
-        if 'REG' in ycol:
-            xlab = r'$R^2$'
-        else:
-            xlab = r'$\rho$'
-        ax[i//2, i%2].set_xlabel(xlab)
-        if remove_names:
-            ax[0,1].tick_params(axis='y', left=False, labelleft=False)
-            ax[1,1].tick_params(axis='y', left=False, labelleft=False)
-            #ax[0,1].set_yticks([])
-            #ax[1,1].set_yticks([])
+        curr_ax.set_ylim(-0.7, len(df) - 0.3)
+        curr_ax.xaxis.grid(True, linestyle='-', which='major', color='grey', alpha=0.20)
+        curr_ax.yaxis.grid(False)
+        curr_ax.spines['top'].set_visible(False)
+        curr_ax.spines['right'].set_visible(False)
+        curr_ax.set_title(col_renames[ycol], loc='left', fontweight='bold', pad=8)
 
-    leg_row1_handles = [
-        Patch(facecolor=assign_color('BEATs'), label='BEATs'),
-        Patch(facecolor=assign_color('mel256-ec-base'), label='EnCodecMAE'),
-        Patch(facecolor=assign_color('dasheng'), label='Dasheng'),
-        Patch(facecolor=assign_color('other'), label='Others')
+        for y_pos in range(len(df)):
+            curr_ax.axhspan(y_pos - 0.5, y_pos + 0.5, color=stripe_colors[y_pos % 2], zorder=0)
+
+        curr_ax.set_xlabel(r'$R^2$' if 'REG' in ycol else r'$\rho$')
+
+    ax[0, 0].set_xlim([0, 0.52])
+    ax[0, 1].set_xlim([0, 0.52])
+    ax[1, 0].set_xlim([0, 0.80])
+    ax[1, 1].set_xlim([0, 0.80])
+
+    if remove_names:
+        ax[0, 1].tick_params(axis='y', left=False, labelleft=False)
+        ax[1, 1].tick_params(axis='y', left=False, labelleft=False)
+
+    if style == 'lollipop':
+        fam_handles = [
+            Line2D([0], [0], marker='D', ls='', markersize=9.5, markeredgecolor='white',
+                   markeredgewidth=0.6, color=assign_color('mel256-ec-base'), label='EnCodecMAE'),
+            Line2D([0], [0], marker='D', ls='', markersize=9.5, markeredgecolor='white',
+                   markeredgewidth=0.6, color=assign_color('BEATs'), label='BEATs'),
+            Line2D([0], [0], marker='D', ls='', markersize=9.5, markeredgecolor='white',
+                   markeredgewidth=0.6, color=assign_color('dasheng'), label='Dasheng'),
+            Line2D([0], [0], marker='D', ls='', markersize=9.5, markeredgecolor='white',
+                   markeredgewidth=0.6, color=assign_color('other'), label='Others'),
+            Line2D([0], [0], color='0.45', ls='--', lw=1.6, label='Spectro-temporal'),
+            Line2D([0], [0], color='0.25', ls=':', lw=1.8, label='Inter-subject ceiling'),
         ]
+        fig.legend(handles=fam_handles, loc='lower center', ncol=6,
+                   bbox_to_anchor=(0.5, -0.015), frameon=True, framealpha=0.95,
+                   edgecolor='#d1d5db', columnspacing=1.2, handletextpad=0.45)
+    else:
+        leg_row1_handles = [
+            Patch(facecolor=assign_color('BEATs'), label='BEATs'),
+            Patch(facecolor=assign_color('mel256-ec-base'), label='EnCodecMAE'),
+            Patch(facecolor=assign_color('dasheng'), label='Dasheng'),
+            Patch(facecolor=assign_color('other'), label='Others')
+        ]
+        fig.legend(handles=leg_row1_handles, loc="lower center", ncol=4,
+                   bbox_to_anchor=(0.5, -0.02), bbox_transform=fig.transFigure)
 
-    leg1 = fig.legend(handles=leg_row1_handles, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.02),bbox_transform=fig.transFigure)
-    plt.tight_layout()
-
+    fig.tight_layout(rect=[0, 0.02, 1, 1], h_pad=1.6, w_pad=1.2)
     return fig, ax
 
 
@@ -475,35 +500,83 @@ def layerwise_rsa(folder, model):
     out['model'] = model
     return out
 
-def plot_components(df, figsize=(13,13), models=None):
+def plot_components(df, figsize=(13.5, 13.5), models=None, style='lollipop'):
     cols_comp = [f'REG_NH2015comp_{i}' for i in range(6)]
-    comp_data = df.set_index('model')
-    comp_data = comp_data[cols_comp]
-    comp_data = comp_data.loc[comp_data.index.map(lambda x: x!='topline')]
+    comp_data = df.set_index('model')[cols_comp]
+    comp_data = comp_data.loc[~comp_data.index.isin(['topline', 'mel256-ec-base-dynamic'])]
     if models is not None:
-        models = models + ['braindnn_spectemp_filters']
+        models = [m for m in models if m in comp_data.index] + ['braindnn_spectemp_filters']
         comp_data = comp_data.loc[models]
+
     component_names = ['LF', 'HF', 'Broadband', 'Pitch', 'Speech', 'Music']
+    stripe_colors = ['white', '#f4f6f8']
     fig, ax = plt.subplots(figsize=figsize, nrows=2, ncols=3)
-    for i,c in enumerate(cols_comp):
+    n_models = len(comp_data) - 1
+    msize = 58 if n_models <= 25 else 42
+    ytick_fs = 10.0 if n_models <= 25 else 8.8
+
+    for i, c in enumerate(cols_comp):
+        curr_ax = ax[i // 3, i % 3]
         comp_i = comp_data[c].sort_values(ascending=True)
         spec = comp_i.loc['braindnn_spectemp_filters']
         comp_i = comp_i.drop(index='braindnn_spectemp_filters')
-        ax[i//3,i%3].barh(y=comp_i.index.map(lambda x: m_to_label[x]), 
-                          width=comp_i.values,
-                          color=comp_i.index.map(lambda x: assign_color(x, segment_cochdnn=False)))
-        ax[i//3,i%3].margins(y=0.01)
-        ax[i//3, i%3].spines['top'].set_visible(False)
-        ax[i//3, i%3].spines['right'].set_visible(False)
-        ax[i//3,i%3].axvline(spec, c='gray')
-        ax[i//3,i%3].set_title(component_names[i])
-        ax[i//3,i%3].set_xlabel(r'$R^2$')
-    leg_row1_handles = [
-        Patch(facecolor=assign_color('BEATs'), label='BEATs'),
-        Patch(facecolor=assign_color('mel256-ec-base'), label='EnCodecMAE'),
-        Patch(facecolor=assign_color('dasheng'), label='Dasheng'),
-        Patch(facecolor=assign_color('other'), label='Others')
-        ]
+        ypos = np.arange(len(comp_i))
+        lbls = [m_to_label.get(x, x) for x in comp_i.index]
+        cols = [assign_color(x, segment_cochdnn=False) for x in comp_i.index]
 
-    leg1 = fig.legend(handles=leg_row1_handles, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.03),bbox_transform=fig.transFigure)
-    plt.tight_layout()
+        for yp in ypos:
+            curr_ax.axhspan(yp - 0.5, yp + 0.5, color=stripe_colors[yp % 2], zorder=0)
+
+        curr_ax.axvline(spec, c='0.45', linestyle='--', lw=1.4, zorder=2)
+
+        if style == 'lollipop':
+            for yp, v in zip(ypos, comp_i.values):
+                if np.isfinite(v):
+                    curr_ax.plot([0.0, v], [yp, yp], color='#cbd5e1', lw=2.0, zorder=2)
+            curr_ax.scatter(
+                comp_i.values, ypos, marker='D', s=msize, color=cols,
+                edgecolors='white', linewidths=0.55, zorder=4
+            )
+            curr_ax.set_yticks(ypos)
+            curr_ax.set_yticklabels(lbls, fontsize=ytick_fs)
+        else:
+            curr_ax.barh(y=lbls, width=comp_i.values, color=cols, zorder=3)
+            curr_ax.tick_params(axis='y', labelsize=ytick_fs)
+
+        curr_ax.set_ylim(-0.7, len(comp_i) - 0.3)
+        curr_ax.set_xlim(0.0, max(float(comp_i.max()), float(spec)) * 1.09)
+        curr_ax.xaxis.grid(True, linestyle='-', which='major', color='grey', alpha=0.20)
+        curr_ax.yaxis.grid(False)
+        curr_ax.spines['top'].set_visible(False)
+        curr_ax.spines['right'].set_visible(False)
+        curr_ax.set_title(component_names[i], fontweight='bold', fontsize=12.5, pad=6)
+        curr_ax.set_xlabel(r'$R^2$', fontsize=11.5)
+        curr_ax.tick_params(axis='x', labelsize=10.5)
+
+    if style == 'lollipop':
+        leg_handles = [
+            Line2D([0], [0], marker='D', ls='', markersize=8.5, markeredgecolor='white',
+                   markeredgewidth=0.55, color=assign_color('mel256-ec-base'), label='EnCodecMAE'),
+            Line2D([0], [0], marker='D', ls='', markersize=8.5, markeredgecolor='white',
+                   markeredgewidth=0.55, color=assign_color('BEATs'), label='BEATs'),
+            Line2D([0], [0], marker='D', ls='', markersize=8.5, markeredgecolor='white',
+                   markeredgewidth=0.55, color=assign_color('dasheng'), label='Dasheng'),
+            Line2D([0], [0], marker='D', ls='', markersize=8.5, markeredgecolor='white',
+                   markeredgewidth=0.55, color=assign_color('other'), label='Others'),
+            Line2D([0], [0], color='0.45', ls='--', lw=1.5, label='Spectro-temporal'),
+        ]
+        fig.legend(handles=leg_handles, loc='lower center', ncol=5, fontsize=11.0,
+                   bbox_to_anchor=(0.5, -0.02), frameon=True, framealpha=0.95,
+                   edgecolor='#d1d5db', columnspacing=1.2, handletextpad=0.45)
+    else:
+        leg_row1_handles = [
+            Patch(facecolor=assign_color('BEATs'), label='BEATs'),
+            Patch(facecolor=assign_color('mel256-ec-base'), label='EnCodecMAE'),
+            Patch(facecolor=assign_color('dasheng'), label='Dasheng'),
+            Patch(facecolor=assign_color('other'), label='Others'),
+        ]
+        fig.legend(handles=leg_row1_handles, loc="lower center", ncol=4,
+                   bbox_to_anchor=(0.5, -0.03), bbox_transform=fig.transFigure)
+
+    fig.tight_layout(rect=[0, 0.02, 1, 1], h_pad=1.4, w_pad=1.2)
+    return fig, ax
