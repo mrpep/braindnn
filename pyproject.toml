@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "braindnn"
+version = "2.0.0"
+description = "Audio deep neural network alignment with human auditory cortex fMRI (NH2015, B2021, CNeuroMod Friends) and HEAREval downstream tasks"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Leonardo Pepino" },
+    { name = "Pablo Riera" },
+    { name = "Juan Kamienkowski" },
+    { name = "Luciana Ferrer" },
+]
+dependencies = [
+    "invariant @ git+https://github.com/mrpep/invariant.git",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pandas>=2.1",
+    "scikit-learn>=1.4",
+    "joblib>=1.3",
+    "torch>=2.1",
+    "torchaudio>=2.1",
+    "librosa>=0.10",
+    "soundfile>=0.12",
+    "h5py>=3.10",
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+    "nilearn>=0.10",
+    "nibabel>=5.2",
+    "huggingface-hub>=0.24",
+    "fire>=0.6",
+    "loguru>=0.7",
+    "tqdm>=4.66",
+    "requests>=2.31",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+notebooks = [
+    "jupyter",
+    "ipykernel",
+    "nbconvert",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]

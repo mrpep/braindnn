@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.ipynb_checkpoints/
+build/
+dist/
+data/
+results/
+outputs/figures/
+outputs/paper_results/
+logs/
+*.ckpt
+*.tar
+*.tar.gz
+.DS_Store
