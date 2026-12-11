@@ -17,26 +17,33 @@ import pytorch_lightning as pl
 from metrics import metric_map
 
 class RidgeWithNorm:
-    def __init__(self, alpha, layer, demean_x=True, demean_y=True):
-        self.model = Ridge(alpha)
+    def __init__(self, alpha, layer=None, demean_x=True, demean_y=True, solver='cholesky'):
+        self.model = Ridge(alpha=alpha, solver=solver)
         self.demean_x, self.demean_y = demean_x, demean_y
         self.layer = layer
         
     def fit(self, x, y):
-        x = x[self.layer]
+        if isinstance(x, dict) and self.layer is not None:
+            x = x[self.layer]
+        self._y_ndim = y.ndim
         if self.demean_x:
-            self.mean_x = x.mean(axis=0)
+            self.mean_x = x.mean(axis=0, keepdims=True) if x.ndim > 1 else x.mean()
         else:
             self.mean_x = 0
         if self.demean_y:
-            self.mean_y = y.mean()
+            self.mean_y = y.mean(axis=0) if y.ndim > 1 else y.mean()
         else:
             self.mean_y = 0
         self.model.fit(x - self.mean_x, y - self.mean_y)
         
     def predict(self, x):
-        x = x[self.layer]
-        return self.model.predict(x - self.mean_x) + self.mean_y
+        if isinstance(x, dict) and self.layer is not None:
+            x = x[self.layer]
+        pred = self.model.predict(x - self.mean_x) + self.mean_y
+        # sklearn squeezes (N,1) targets to 1D predictions; restore 2D if needed
+        if self._y_ndim == 2 and pred.ndim == 1:
+            pred = pred[:, np.newaxis]
+        return pred
 
 class RSA:
     def __init__(self, 
@@ -203,6 +210,44 @@ class MLP(pl.LightningModule):
 
     def configure_optimizers(self):
         return torch.optim.Adam(self.parameters(), lr=self.lr)
+
+
+def search_hyperparameters_cv_grouped(x, y, groups, metric_fn, hyper_fn, model_cls, n_splits=5):
+    """Multi-target hyperparameter search with GroupKFold cross-validation.
+
+    Parallel to search_hyperparameters_cv but uses GroupKFold (e.g. leave-one-season-out)
+    instead of pre-assigned fold indices. Supports vectorized multi-target metrics
+    and target_subset for efficient per-target edge extension via GridSearch.
+
+    Args:
+        x: Feature matrix (N, D).
+        y: Target matrix (N, P) for multi-target or (N,) for single-target.
+        groups: Group labels for GroupKFold (N,), e.g. season indices.
+        metric_fn: Scoring function(y_true, y_pred) -> scalar or (P,) vector.
+        hyper_fn: Factory returning a GridSearch instance.
+        model_cls: Model class instantiated with **hyp (e.g. RidgeWithNorm).
+        n_splits: Number of GroupKFold splits.
+
+    Returns:
+        best_models: List of best hyperparameter dicts (one per target) or single dict.
+        results: Dict with 'scores' array.
+    """
+    from sklearn.model_selection import GroupKFold
+    gkf = GroupKFold(n_splits=n_splits)
+    splits = list(gkf.split(x, y, groups=groups))
+
+    def train_one(hyp, target_subset=None):
+        y_curr = y[:, target_subset] if target_subset is not None and y.ndim > 1 else y
+        all_preds = np.zeros_like(y_curr)
+        for tr_idx, val_idx in splits:
+            model = model_cls(**hyp)
+            model.fit(x[tr_idx], y_curr[tr_idx])
+            all_preds[val_idx] = model.predict(x[val_idx])
+        return metric_fn(y_curr, all_preds)
+
+    hyperopt = hyper_fn()
+    best_models, results = hyperopt.find(train_one)
+    return best_models, results
 
 
 def nested_xval(x, y, folds, hyper_fn, model_cls, metric_fns, save_search_results=True, save_preds=False, save_models=True):

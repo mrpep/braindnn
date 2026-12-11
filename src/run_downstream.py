@@ -252,14 +252,32 @@ def find_best_hyp(results, score_key='val_top1_acc'):
 
     return best_hyp, results[best_score]
 
-def run_downstream(upstream_model, tasks_dir = '/mnt/data/hear-selected', output_dir='results',
-                   remove_activations_after=True, remove_ckpts_after=True):
+def run_downstream(upstream_model, tasks_dir=None, output_dir='results',
+                   remove_activations_after=True, remove_ckpts_after=True,
+                   ckpt=None, run_name=None):
+    if tasks_dir is None:
+        from config import get_data_dir
+        tasks_dir = str(get_data_dir() / 'heareval' / 'tasks')
+    """Evaluate an upstream audio model (or a pretraining checkpoint of it) on
+    the HEAR tasks under tasks_dir.
+
+    ckpt: optional path to a Lightning pretraining checkpoint ('state_dict'
+        key), loaded into the backbone after construction -- same convention as
+        run_dynamic_analysis.py. Use with run_name to store results under a
+        per-checkpoint directory instead of the upstream model name.
+    run_name: output subdirectory under output_dir (default: upstream_model).
+    """
     model = AudioFeature(upstream_model, device='cuda:0')
+    if ckpt is not None:
+        state = torch.load(ckpt, map_location=model.device)['state_dict']
+        model._model._model.load_state_dict(state)
+        loguru_logger.info('Loaded pretraining checkpoint {}'.format(ckpt))
+    run_name = run_name or upstream_model
     for task_dir in Path(tasks_dir).glob('*'):
-        if not Path(output_dir, upstream_model,'downstream',task_dir.parts[-1],'results.pkl').exists():
+        if not Path(output_dir, run_name,'downstream',task_dir.parts[-1],'results.pkl').exists():
             loguru_logger.info('Evaluating {}'.format(task_dir.name))
             #Extract activations / labels
-            outdir = Path(output_dir, upstream_model, 'activations', task_dir.parts[-1])
+            outdir = Path(output_dir, run_name, 'activations', task_dir.parts[-1])
             outdir.mkdir(parents=True, exist_ok=True)
             data_files = extract_task_embeddings(model, task_dir, outdir)
             data_files = sorted(data_files)
@@ -310,7 +328,7 @@ def run_downstream(upstream_model, tasks_dir = '/mnt/data/hear-selected', output
             if remove_activations_after:
                 shutil.rmtree(outdir)
             if remove_ckpts_after:
-                shutil.rmtree(Path(output_dir, upstream_model, 'downstream', task_dir.parts[-1], 'ckpt'))
+                shutil.rmtree(Path(output_dir, run_name, 'downstream', task_dir.parts[-1], 'ckpt'))
         else:
             loguru_logger.info('Skipping {} as results already exists.'.format(task_dir.name))
 if __name__ == '__main__':
